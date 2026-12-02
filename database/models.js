@@ -543,6 +543,19 @@ const AnimalSchema = new mongoose.Schema({
         litterSizeWeaned: { type: Number, default: null },
         stillbornCount: { type: Number, default: null },
         lossesCount: { type: Number, default: null },
+
+        // Cull tracking - separated from lossesCount
+        // cullsCount records how many of the total losses were deliberate culls,
+        // extracted into their own "Culls" stat; the remaining "Losses" stat shows
+        // non-cull losses only
+        cullsCount: { type: Number, default: null },
+
+        // Cull breakdown by sex - how many culls were male/female/unknown
+        cullMaleCount: { type: Number, default: null },
+        cullFemaleCount: { type: Number, default: null },
+        cullUnknownCount: { type: Number, default: null },
+
+        // Link to created litter (if this breeding record resulted in a litter)
         
         // Link to created litter (if this breeding record resulted in a litter)
         litterId: { type: String, default: null }, // Reference to Litter.litter_id_public (CTL-ID)
@@ -1085,10 +1098,9 @@ const LitterSchema = new mongoose.Schema({
     femaleLossesCount: { type: Number, default: null },
     unknownLossesCount: { type: Number, default: null },
 
-    // Cull tracking when hasCulls is true, cullsCount records how many of the
-    // total losses were deliberate culls (extracted into their own "Culls" stat
-    // on the overview; the remaining "Losses" stat shows non-cull losses only).
-    hasCulls: { type: Boolean, default: false },
+    // Cull tracking. cullsCount records how many of the total losses were
+    // deliberate culls (extracted into their own "Culls" stat on the overview;
+    // the remaining "Losses" stat shows non-cull losses only).
     cullsCount: { type: Number, default: null },
 
     // Cull breakdown by sex - how many culls were male/female/unknown
