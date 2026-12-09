@@ -60,11 +60,18 @@ async function getBredAnimalsForContact(contact, req) {
 async function getOwnedAnimalsForContact(contact, req) {
     let animals = [];
 
-    // If contact has a linked CTUID, find animals bred by current user owned by this contact
+    // If contact has a linked CTUID, find animals currently owned by this contact that either
+    // were bred by the current user, or were transferred from the current user's account
+    // (not necessarily bred by them - a transfer sets originalCreatorId and adds the sender
+    // to viewOnlyForUsers).
     if (contact.linkedCTUID) {
         animals = await Animal.find({
-            breederId_public: req.user.id_public,
-            creatorId_public: contact.linkedCTUID
+            creatorId_public: contact.linkedCTUID,
+            $or: [
+                { breederId_public: req.user.id_public },
+                { originalCreatorId: req.user._id },
+                { viewOnlyForUsers: req.user._id }
+            ]
         })
         .select('id_public name prefix suffix species gender birthDate deceasedDate status color imageUrl photoUrl creatorId_public')
         .sort({ birthDate: -1 })
