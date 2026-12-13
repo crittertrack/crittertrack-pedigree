@@ -9,7 +9,7 @@ const { runLineageSearch, lookupAnimals } = require('../utils/lineageSearch');
 const asText = (v) => (typeof v === 'string' ? v.trim().slice(0, 100) : '');
 
 // GET /api/pedigree/search  (Lineage Finder)
-// ?scope=own|global &species= &breederId= &breeder= &animalId= &animal= &generations=1..12
+// ?scope=own|global &species= &breederId= &breeder= &animalId= &animal= &generations=1..30
 // MUST stay above '/:animalId_backend' or "search" would be treated as an animal id.
 router.get('/search', async (req, res) => {
     try {

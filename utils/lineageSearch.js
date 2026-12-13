@@ -16,7 +16,7 @@
 const { Animal, PublicAnimal, PublicProfile } = require('../database/models');
 
 const DEFAULT_GENERATIONS = 8;
-const MAX_GENERATIONS = 12;
+const MAX_GENERATIONS = 30; // effectively "all known"; searches stop on their own when a line runs out
 const MAX_MATCHED_ANCESTORS = 2000;
 const MAX_VISITED_DESCENDANTS = 20000;
 const MAX_RESULTS = 500;
