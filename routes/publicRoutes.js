@@ -389,6 +389,13 @@ router.get('/animal/:id_public', async (req, res) => {
             return res.status(404).json({ message: 'Public animal not found.' });
         }
 
+        // Older mirrors predate syncing of identification numbers - backfill from the source record.
+        const idKeys = ['breederAssignedId', 'microchipNumber', 'pedigreeRegistrationId', 'tattooId', 'ringId', 'eartagNumber', 'colonyId', 'identifiers'];
+        const source = await Animal.findOne({ id_public }).select(idKeys.join(' ')).lean();
+        if (source) {
+            idKeys.forEach((key) => { if (!animal[key] && source[key]) animal[key] = source[key]; });
+        }
+
         return res.status(200).json(animal);
     } catch (error) {
         console.error('Error fetching public animal:', error);
@@ -484,8 +491,10 @@ router.get('/global/animals', async (req, res) => {
         // in case the PublicAnimal record is stale (parents linked after the last sync).
         const ids = docs.map(d => d.id_public).filter(Boolean);
         const privateParents = ids.length
-            ? await Animal.find({ id_public: { $in: ids } }).select('id_public sireId_public damId_public').lean()
+            ? await Animal.find({ id_public: { $in: ids } }).select('id_public sireId_public damId_public breederAssignedId microchipNumber pedigreeRegistrationId tattooId ringId eartagNumber colonyId identifiers').lean()
             : [];
+        // Identification numbers missing on older PublicAnimal mirrors are backfilled from the source record.
+        const ID_KEYS = ['breederAssignedId', 'microchipNumber', 'pedigreeRegistrationId', 'tattooId', 'ringId', 'eartagNumber', 'colonyId', 'identifiers'];
         const privateParentMap = {};
         for (const p of privateParents) privateParentMap[p.id_public] = p;
 
@@ -493,8 +502,11 @@ router.get('/global/animals', async (req, res) => {
         // is explicitly true in the response even if a stale doc were ever missing it.
         const publicDocs = docs.map(doc => {
             const priv = privateParentMap[doc.id_public];
+            const idBackfill = {};
+            ID_KEYS.forEach((key) => { if (!doc[key] && priv?.[key]) idBackfill[key] = priv[key]; });
             return {
                 ...doc,
+                ...idBackfill,
                 sireId_public: doc.sireId_public || priv?.sireId_public || null,
                 damId_public: doc.damId_public || priv?.damId_public || null,
                 isDisplay: true,

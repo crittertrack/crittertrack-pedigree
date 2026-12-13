@@ -886,6 +886,7 @@ const PublicAnimalSchema = new mongoose.Schema({
     identifiers: { type: String, default: null }, // JSON string for custom identifiers
     ringId: { type: String, default: null },
     eartagNumber: { type: String, default: null },
+    tattooId: { type: String, default: null },
     colonyId: { type: String, default: null }, // Colony or group identifier
     breed: { type: String, default: null },
     strain: { type: String, default: null },
@@ -2191,6 +2192,13 @@ AnimalSchema.index({ viewOnlyForUsers: 1 });
 // 2c. "All Animals" dashboard query's third $or branch (transferred-out animals)
 // was unindexed, forcing a full collection scan on every dashboard load.
 AnimalSchema.index({ originalCreatorId: 1 });
+
+// 2d. Lineage Finder: walking pedigrees downward ("who descends from X") looks animals up by
+// sire/dam, which had no index.
+AnimalSchema.index({ sireId_public: 1 });
+AnimalSchema.index({ damId_public: 1 });
+PublicAnimalSchema.index({ sireId_public: 1 });
+PublicAnimalSchema.index({ damId_public: 1 });
 
 // 3. Message unread filtering (dashboard badge counts)
 MessageSchema.index({ conversationId: 1, read: 1 }); // Already present

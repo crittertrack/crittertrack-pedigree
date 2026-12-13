@@ -33,6 +33,39 @@ const litterUpload = multer({
     fileFilter: imageFileFilter,
 });
 
+// --- Offspring <-> litter link helpers ---
+
+/** Animals in `ids` that already belong to a litter other than `exceptLitterId` (null = any litter). */
+const findAnimalsInOtherLitters = async (ids, exceptLitterId = null) => {
+    const wanted = [...new Set((ids || []).filter(Boolean))];
+    if (!wanted.length) return [];
+    const query = { offspringIds_public: { $in: wanted } };
+    if (exceptLitterId) query._id = { $ne: exceptLitterId };
+    const others = await Litter.find(query).select('litter_id_public offspringIds_public').lean();
+    const taken = [];
+    for (const other of others) {
+        for (const id of other.offspringIds_public || []) {
+            if (wanted.includes(id)) taken.push({ id_public: id, litter_id_public: other.litter_id_public });
+        }
+    }
+    return taken;
+};
+
+const alreadyLinkedMessage = (taken) =>
+    `Already linked to another litter: ${taken.map(t => `${t.id_public} (${t.litter_id_public})`).join(', ')}.`;
+
+/** Keep Animal.litterId pointing at the litter that lists the animal (and clear it when removed). */
+const syncAnimalLitterLinks = async (litter, previousIds = []) => {
+    try {
+        const current = [...new Set(litter.offspringIds_public || [])];
+        const removed = (previousIds || []).filter(id => !current.includes(id));
+        if (current.length) await Animal.updateMany({ id_public: { $in: current } }, { $set: { litterId: litter._id } });
+        if (removed.length) await Animal.updateMany({ id_public: { $in: removed }, litterId: litter._id }, { $set: { litterId: null } });
+    } catch (err) {
+        console.error('Warning: failed to sync offspring litter links:', err);
+    }
+};
+
 // --- Litter Route Controllers (PROTECTED) ---
 
 // POST /api/litters
@@ -57,7 +90,14 @@ router.post('/', async (req, res) => {
         if (autoCalc.weaning && !unknownBirth) await applyAutoWeaningOnCreate(litterData, req.user.id_public);
         if (autoCalc.dueDate && !unknownBirth) await applyAutoDueDateOnCreate(litterData, req.user.id_public);
 
+        // An animal can only belong to one litter.
+        if (Array.isArray(litterData.offspringIds_public) && litterData.offspringIds_public.length) {
+            const taken = await findAnimalsInOtherLitters(litterData.offspringIds_public);
+            if (taken.length) return res.status(409).json({ message: alreadyLinkedMessage(taken), alreadyLinked: taken });
+        }
+
         const newLitter = await addLitter(appUserId_backend, litterData);
+        await syncAnimalLitterLinks(newLitter);
 
         // Auto-sync sire/dam reproductive flags (planned/mating/pregnant/nursing) based on litters.
         try {
@@ -460,8 +500,14 @@ router.put('/:id_backend', async (req, res) => {
         const updates = req.body; // Updates object
 
         const priorLitter = await Litter.findOne({ _id: litterId_backend, $or: [{ creatorId: appUserId_backend }, { linkedOwners: appUserId_backend }] })
-            .select('sireId_public damId_public birthDate birthDateUnknown weaningDate weaningConfirmed matingDate expectedDueDate pregnancyLost')
+            .select('sireId_public damId_public birthDate birthDateUnknown weaningDate weaningConfirmed matingDate expectedDueDate pregnancyLost offspringIds_public')
             .lean();
+
+        // An animal can only belong to one litter.
+        if (Array.isArray(updates.offspringIds_public) && updates.offspringIds_public.length) {
+            const taken = await findAnimalsInOtherLitters(updates.offspringIds_public, litterId_backend);
+            if (taken.length) return res.status(409).json({ message: alreadyLinkedMessage(taken), alreadyLinked: taken });
+        }
 
         normaliseUnknownBirth(updates);
 
@@ -482,6 +528,7 @@ router.put('/:id_backend', async (req, res) => {
         const updatedLitter = await updateLitter(appUserId_backend, litterId_backend, updates);
 
         if (Array.isArray(updates.offspringIds_public)) {
+            await syncAnimalLitterLinks(updatedLitter, priorLitter?.offspringIds_public);
             const linkedIds = new Set(updates.offspringIds_public);
             let clearedImageAssociation = false;
             updatedLitter.images.forEach(image => {

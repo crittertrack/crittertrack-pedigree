@@ -1,9 +1,55 @@
 const express = require('express');
 const router = express.Router();
 const { generatePedigree } = require('../database/db_service');
+const { runLineageSearch, lookupAnimals } = require('../utils/lineageSearch');
 // This router requires authMiddleware to be applied in index.js
 
 // --- Pedigree Route Controllers (PROTECTED) ---
+
+const asText = (v) => (typeof v === 'string' ? v.trim().slice(0, 100) : '');
+
+// GET /api/pedigree/search  (Lineage Finder)
+// ?scope=own|global &species= &breederId= &breeder= &animalId= &animal= &generations=1..12
+// MUST stay above '/:animalId_backend' or "search" would be treated as an animal id.
+router.get('/search', async (req, res) => {
+    try {
+        const scope = req.query.scope === 'global' ? 'global' : 'own';
+        const breederId = asText(req.query.breederId);
+        const breederName = asText(req.query.breeder);
+        const animalId = asText(req.query.animalId);
+        const animalName = asText(req.query.animal);
+        const species = asText(req.query.species);
+
+        if (!breederId && !breederName && !animalId && !animalName) {
+            return res.status(400).json({ message: 'Provide a breeder/user and/or an animal to search for.' });
+        }
+
+        const data = await runLineageSearch({
+            scope,
+            userId: req.user.id,
+            breederId,
+            breederName,
+            animalId,
+            animalName,
+            species,
+            generations: req.query.generations,
+        });
+        res.status(200).json(data);
+    } catch (error) {
+        console.error('Error running lineage search:', error);
+        res.status(500).json({ message: 'Internal server error during lineage search.' });
+    }
+});
+
+// GET /api/pedigree/lookup/animals?q=  - autocomplete for the Lineage Finder animal field
+router.get('/lookup/animals', async (req, res) => {
+    try {
+        res.status(200).json(await lookupAnimals(req.user.id, asText(req.query.q), asText(req.query.species)));
+    } catch (error) {
+        console.error('Error looking up animals:', error);
+        res.status(500).json({ message: 'Internal server error during animal lookup.' });
+    }
+});
 
 // GET /api/pedigree/:animalId_backend
 // 1. Generates and returns a nested pedigree structure for the specified animal.

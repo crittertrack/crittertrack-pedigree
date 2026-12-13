@@ -316,9 +316,18 @@ router.get('/any/:id_public', async (req, res) => {
 
         if (publicAnimal) {
             // Backfill isDisplay from Animal collection (PublicAnimal doesn't store this)
-            const privateAnimal = await Animal.findOne({ id_public }).select('isDisplay').lean();
+            // Also backfill identification numbers: older mirrors were written before these
+            // fields were synced, so they'd otherwise be missing until the owner re-saves.
+            const privateAnimal = await Animal.findOne({ id_public })
+                .select('isDisplay breederAssignedId microchipNumber pedigreeRegistrationId tattooId ringId eartagNumber colonyId identifiers')
+                .lean();
+            const idBackfill = {};
+            ['breederAssignedId', 'microchipNumber', 'pedigreeRegistrationId', 'tattooId', 'ringId', 'eartagNumber', 'colonyId', 'identifiers'].forEach((key) => {
+                if (!publicAnimal[key] && privateAnimal?.[key]) idBackfill[key] = privateAnimal[key];
+            });
             return res.json({
                 ...publicAnimal,
+                ...idBackfill,
                 isDisplay: privateAnimal?.isDisplay ?? false
             });
         }
