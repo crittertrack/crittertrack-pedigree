@@ -81,7 +81,7 @@ router.post('/seed-default-species', async (req, res) => {
             { name: 'Fancy Rat', latinName: 'Rattus norvegicus', category: 'Mammal', isDefault: true, createdBy_public: null },
             { name: 'Russian Dwarf Hamster', latinName: 'Phodopus sungorus', category: 'Mammal', isDefault: true, createdBy_public: null },
             { name: 'Campbells Dwarf Hamster', latinName: 'Phodopus campbelli', category: 'Mammal', isDefault: true, createdBy_public: null },
-            { name: 'Chinese Dwarf Hamster', latinName: 'Cricetulus barabensis', category: 'Mammal', isDefault: true, createdBy_public: null },
+            { name: 'Chinese Dwarf Hamster', latinName: 'Cricetulus griseus', category: 'Mammal', isDefault: true, createdBy_public: null },
             { name: 'Syrian Hamster', latinName: 'Mesocricetus auratus', category: 'Mammal', isDefault: true, createdBy_public: null },
             { name: 'Guinea Pig', latinName: 'Cavia porcellus', category: 'Mammal', isDefault: true, createdBy_public: null },
             { name: 'Bronze Baboon', latinName: null, category: 'Invertebrate', isDefault: true, createdBy_public: null },
