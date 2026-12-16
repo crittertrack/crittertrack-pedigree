@@ -372,6 +372,15 @@ router.get('/public-animals-count', async (req, res) => {
     }
 });
 
+// Version check endpoint for debugging Railway deployments
+router.get('/version-check', (req, res) => {
+    res.json({ 
+        version: 'v2-with-new-public-all-endpoint',
+        timestamp: new Date().toISOString(),
+        endpoint: 'Fixed /animals/public-all with { data: [...] } format'
+    });
+});
+
 // GET /api/public/animals/public-all - Fetch ALL animals without authentication
 // This endpoint is specifically for breeding galleries (breeding males, breeding females,
 // offspring, and litters) that need to display data publicly without requiring user login.
