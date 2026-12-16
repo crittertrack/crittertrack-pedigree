@@ -145,6 +145,38 @@ router.get('/animals', async (req, res) => {
     }
 });
 
+// GET /api/public/animals/public-all - Fetch ALL animals without authentication
+// IMPORTANT: This MUST come BEFORE /animals/:creatorId_public to avoid being caught by the dynamic route
+// This endpoint is specifically for breeding galleries (breeding males, breeding females,
+// offspring, and litters) that need to display data publicly without requiring user login.
+// Returns all animals from the database with all fields for public breeding gallery pages.
+router.get('/animals/public-all', async (req, res) => {
+    try {
+        console.log('[PUBLIC-ALL] Fetching all animals from database...');
+        
+        // Use Mongoose Animal model (not PublicAnimal) to get ALL animals with ALL fields
+        // This is needed because breeding galleries filter client-side by creatorId_public, status, etc.
+        const animals = await Animal.find({})
+            .select('-__v')  // Exclude only the MongoDB version key
+            .lean();         // Return plain JavaScript objects for better performance
+        
+        console.log(`[PUBLIC-ALL] Successfully fetched ${animals.length} animals`);
+        
+        // Add cache headers for better performance (5 minutes cache)
+        // This reduces database load for frequently accessed public pages
+        res.set('Cache-Control', 'public, max-age=300'); // 5 minutes
+        
+        // Return in the standard { data: [...] } format that the frontend expects
+        res.status(200).json({ data: animals });
+    } catch (error) {
+        console.error('[PUBLIC-ALL] Error fetching animals:', error);
+        res.status(500).json({ 
+            error: 'Failed to fetch animals',
+            message: error.message 
+        });
+    }
+});
+
 // GET /api/public/animals/:creatorId_public
 // 2. Gets all publicly visible animals belonging to a specific owner.
 router.get('/animals/:creatorId_public', async (req, res) => {
@@ -379,37 +411,6 @@ router.get('/version-check', (req, res) => {
         timestamp: new Date().toISOString(),
         endpoint: 'Fixed /animals/public-all with { data: [...] } format'
     });
-});
-
-// GET /api/public/animals/public-all - Fetch ALL animals without authentication
-// This endpoint is specifically for breeding galleries (breeding males, breeding females,
-// offspring, and litters) that need to display data publicly without requiring user login.
-// Returns all animals from the database with all fields for public breeding gallery pages.
-router.get('/animals/public-all', async (req, res) => {
-    try {
-        console.log('[PUBLIC-ALL] Fetching all animals from database...');
-        
-        // Use Mongoose Animal model (not PublicAnimal) to get ALL animals with ALL fields
-        // This is needed because breeding galleries filter client-side by creatorId_public, status, etc.
-        const animals = await Animal.find({})
-            .select('-__v')  // Exclude only the MongoDB version key
-            .lean();         // Return plain JavaScript objects for better performance
-        
-        console.log(`[PUBLIC-ALL] Successfully fetched ${animals.length} animals`);
-        
-        // Add cache headers for better performance (5 minutes cache)
-        // This reduces database load for frequently accessed public pages
-        res.set('Cache-Control', 'public, max-age=300'); // 5 minutes
-        
-        // Return in the standard { data: [...] } format that the frontend expects
-        res.status(200).json({ data: animals });
-    } catch (error) {
-        console.error('[PUBLIC-ALL] Error fetching animals:', error);
-        res.status(500).json({ 
-            error: 'Failed to fetch animals',
-            message: error.message 
-        });
-    }
 });
 
 // --- Get single public animal by id_public ---
