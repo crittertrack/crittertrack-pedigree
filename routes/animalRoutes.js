@@ -9,7 +9,77 @@ const { convertQuantity } = require('../utils/quantityUnits');
 const { protect } = require('../middleware/authMiddleware');
 const { ProfanityError } = require('../utils/profanityFilter');
 
-// Apply authentication to all routes
+// --- PUBLIC (unauthenticated) animal endpoints - for breeding galleries ---
+// These are accessible without authentication, specifically for breeding galleries
+
+// GET /animals/public-all - Fetch all animals without authentication
+// This endpoint is specifically for breeding galleries displaying data publicly
+// Frontend calls: /animals/public-all → with API_BASE_URL '/api' → /api/animals/public-all
+// Proxy strips /api → backend receives: /animals/public-all
+// Mounted at: /api/animals in index.js → route /animals/public-all matches
+router.get('/animals/public-all', async (req, res) => {
+  try {
+    // Fetch all animals without authentication
+    // This is for breeding galleries displaying data publicly
+    const animals = await Animal.find({}, {
+      id_public: 1,
+      name: 1,
+      species: 1,
+      gender: 1,
+      sex: 1,
+      color: 1,
+      markings: 1,
+      coat: 1,
+      dateOfBirth: 1,
+      birthDate: 1,
+      variety: 1,
+      imageUrl: 1
+    }).lean();
+    
+    res.json(animals);
+  } catch (error) {
+    console.error('Error fetching public animals:', error);
+    res.status(500).json({ message: 'Error fetching animals', error: error.message });
+  }
+});
+
+// GET /animals/public-all - for fetching all animals publicly
+router.get('/animals/public-all', async (req, res) => {
+  try {
+    const animals = await Animal.find({}, {
+      id_public: 1,
+      name: 1,
+      species: 1,
+      gender: 1,
+      sex: 1,
+      color: 1,
+      markings: 1,
+      coat: 1,
+      dateOfBirth: 1,
+      birthDate: 1,
+      variety: 1,
+      imageUrl: 1
+    }).lean();
+    
+    res.json(animals);
+  } catch (error) {
+    console.error('Error fetching public animals:', error);
+    res.status(500).json({ message: 'Error fetching animals', error: error.message });
+  }
+});
+
+
+router.get('/animals/public/:creatorId', async (req, res) => {
+  try {
+    const { creatorId } = req.params;
+    const animals = await Animal.find({ creatorId_public: creatorId }).lean();
+    res.json(animals);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// Apply authentication to all routes AFTER the public endpoints
 router.use(protect);
 
 // Guards against the AVK background recompute (triggered on every /inbreeding fetch) piling up
