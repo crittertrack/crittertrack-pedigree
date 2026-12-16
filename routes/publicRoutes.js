@@ -374,10 +374,21 @@ router.get('/public-animals-count', async (req, res) => {
 
 // NEW: GET /api/public/animals/public-all - Fetch ALL animals without authentication
 // This endpoint is specifically for breeding galleries that need to display data publicly
-// Returns all animals from the Animal model for public unauthenticated use
+// Returns all animals from the "animals" collection for public unauthenticated use
 router.get('/animals/public-all', async (req, res) => {
     try {
-        const animals = await Animal.find({}).lean();
+        // Direct MongoDB collection query using the explicit "animals" collection name
+        // This bypasses any Mongoose model mapping issues and queries the collection directly
+        const { MongoClient } = require('mongodb');
+        const url = process.env.MONGODB_URI;
+        const dbName = url ? url.split('/').pop() : 'crittertrack-pedigree';
+        
+        const client = new MongoClient(url || 'mongodb://localhost:27017');
+        await client.connect();
+        const db = client.db(dbName);
+        const animals = await db.collection('animals').find({}).toArray();
+        await client.close();
+        
         res.status(200).json(animals);
     } catch (error) {
         console.error('Error fetching public animals:', error);
