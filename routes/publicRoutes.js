@@ -372,6 +372,19 @@ router.get('/public-animals-count', async (req, res) => {
     }
 });
 
+// NEW: GET /api/public/animals/public-all - Fetch ALL animals without authentication
+// This endpoint is specifically for breeding galleries that need to display data publicly
+// Returns all animals from the Animal model for public unauthenticated use
+router.get('/animals/public-all', async (req, res) => {
+    try {
+        const animals = await Animal.find({}).lean();
+        res.status(200).json(animals);
+    } catch (error) {
+        console.error('Error fetching public animals:', error);
+        res.status(500).json({ message: 'Error fetching animals', error: error.message });
+    }
+});
+
 // --- Get single public animal by id_public ---
 // GET /api/public/animal/:id_public
 router.get('/animal/:id_public', async (req, res) => {
