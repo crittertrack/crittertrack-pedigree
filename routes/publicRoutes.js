@@ -372,27 +372,34 @@ router.get('/public-animals-count', async (req, res) => {
     }
 });
 
-// NEW: GET /api/public/animals/public-all - Fetch ALL animals without authentication
-// This endpoint is specifically for breeding galleries that need to display data publicly
-// Returns all animals from the "animals" collection for public unauthenticated use
+// GET /api/public/animals/public-all - Fetch ALL animals without authentication
+// This endpoint is specifically for breeding galleries (breeding males, breeding females,
+// offspring, and litters) that need to display data publicly without requiring user login.
+// Returns all animals from the database with all fields for public breeding gallery pages.
 router.get('/animals/public-all', async (req, res) => {
     try {
-        // Direct MongoDB collection query using the explicit "animals" collection name
-        // This bypasses any Mongoose model mapping issues and queries the collection directly
-        const { MongoClient } = require('mongodb');
-        const url = process.env.MONGODB_URI;
-        const dbName = url ? url.split('/').pop() : 'crittertrack-pedigree';
+        console.log('[PUBLIC-ALL] Fetching all animals from database...');
         
-        const client = new MongoClient(url || 'mongodb://localhost:27017');
-        await client.connect();
-        const db = client.db(dbName);
-        const animals = await db.collection('animals').find({}).toArray();
-        await client.close();
+        // Use Mongoose Animal model (not PublicAnimal) to get ALL animals with ALL fields
+        // This is needed because breeding galleries filter client-side by creatorId_public, status, etc.
+        const animals = await Animal.find({})
+            .select('-__v')  // Exclude only the MongoDB version key
+            .lean();         // Return plain JavaScript objects for better performance
         
-        res.status(200).json(animals);
+        console.log(`[PUBLIC-ALL] Successfully fetched ${animals.length} animals`);
+        
+        // Add cache headers for better performance (5 minutes cache)
+        // This reduces database load for frequently accessed public pages
+        res.set('Cache-Control', 'public, max-age=300'); // 5 minutes
+        
+        // Return in the standard { data: [...] } format that the frontend expects
+        res.status(200).json({ data: animals });
     } catch (error) {
-        console.error('Error fetching public animals:', error);
-        res.status(500).json({ message: 'Error fetching animals', error: error.message });
+        console.error('[PUBLIC-ALL] Error fetching animals:', error);
+        res.status(500).json({ 
+            error: 'Failed to fetch animals',
+            message: error.message 
+        });
     }
 });
 
