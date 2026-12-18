@@ -661,6 +661,12 @@ const AnimalSchema = new mongoose.Schema({
     
     // Tab 9: Behavior & Welfare Fields
     temperament: { type: String, default: null },
+    behavioralTemperament: { type: String, default: null }, // Alternative/different temperament rating
+    about: { type: String, default: null }, // General description/about the animal
+    handling: { type: String, default: null }, // Handling temperament/notes
+    activity: { type: String, default: null }, // general activity level
+    confidence: { type: String, default: null }, // Confidence level around people
+    projects: [{ type: String, trim: true }], // Breeding project assignments (e.g., ['Merle', 'Red & Rosette'])
     handlingTolerance: { type: String, default: null },
     socialStructure: { type: String, default: null },
     activityCycle: { type: String, default: null },
