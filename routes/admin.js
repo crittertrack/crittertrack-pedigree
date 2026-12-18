@@ -2533,6 +2533,191 @@ router.post('/maintenance/toggle', async (req, res) => {
     }
 });
 
+// ============================================
+// 8. 2FA ENDPOINTS
+// ============================================
+
+// Helper: Generate 6-digit code
+function generateSixDigitCode() {
+  return Math.floor(100000 + Math.random() * 900000).toString();
+}
+
+// Helper: Hash code using SHA-256 + random salt
+function hashCode(code) {
+  const salt = require('crypto').randomBytes(16).toString('hex');
+  const hash = require('crypto').createHash('sha256').update(code + salt).digest('hex');
+  return { hash, salt };
+}
+
+// Helper: Verify code against hash
+function verifyCode(code, storedHash, storedSalt) {
+  const hash = require('crypto').createHash('sha256').update(code + storedSalt).digest('hex');
+  return hash === storedHash;
+}
+
+// Model
+const { TwoFactorCode } = require('../database/2faModels');
+
+// Helper: Get client IP address from request
+function getClientIP(req) {
+  return (
+    req.headers['x-forwarded-for']?.split(',')[0] ||
+    req.connection.remoteAddress ||
+    req.socket.remoteAddress ||
+    '0.0.0.0'
+  );
+}
+
+/**
+ * @route POST /admin/send-2fa-code
+ * @description Send 2FA code to the specified email (hardcoded: crittertrackowner@gmail.com)
+ * @access Public
+ */
+router.post('/send-2fa-code', async (req, res) => {
+  try {
+    const { email } = req.body;
+
+    // Use hardcoded email for admin access (only crittertrackowner@gmail.com can authenticate)
+    const adminEmail = 'crittertrackowner@gmail.com';
+
+    if (email !== adminEmail) {
+      return res.status(403).json({
+        error: 'Access denied. Only crittertrackowner@gmail.com can send 2FA codes.'
+      });
+    }
+
+    // Generate 6-digit code
+    const code = generateSixDigitCode();
+
+    // Hash the code with salt
+    const { hash, salt } = hashCode(code);
+
+    // Calculate expiration time (6 minutes from now)
+    const expiresAt = new Date(Date.now() + 6 * 60 * 1000);
+
+    // Check if there's an existing unused code for this email (delete it first)
+    await TwoFactorCode.deleteMany({ email: adminEmail, used: false });
+
+    // Create new 2FA code record
+    const twoFactorCode = await TwoFactorCode.create({
+      user_id: null, // Admin code, not tied to a specific user
+      username: 'admin',
+      email: adminEmail,
+      code_hash: hash,
+      salt: salt,
+      expires_at: expiresAt,
+      used: false,
+      attempts: 0,
+      last_attempt_at: null,
+      created_ip: getClientIP(req) || '0.0.0.0'
+    });
+
+    // Send the code via email using Resend
+    let resend;
+    try {
+      resend = new (require('resend'))(process.env.RESEND_API_KEY);
+    } catch (err) {
+      console.error('Resend API key not configured', err);
+      // Continue without sending email - code is still stored in DB for verification
+    }
+
+    if (resend) {
+      try {
+        await resend.emails.send({
+          from: 'CritterTrack <noreply@crittertrack.net>',
+          to: adminEmail,
+          subject: 'CritterTrack - 2FA Verification Code',
+          html: `<p>Your 2FA verification code is: <strong>${code}</strong></p><p>This code will expire in 6 minutes.</p>`
+        });
+      } catch (emailError) {
+        console.error('Failed to send 2FA email:', emailError);
+        // Code is still stored in DB, user can still verify from stored code
+      }
+    }
+
+    res.json({
+      success: true,
+      message: 'Verification code sent to crittertrackowner@gmail.com'
+    });
+  } catch (error) {
+    console.error('Error sending 2FA code:', error);
+    res.status(500).json({ error: 'Failed to send verification code' });
+  }
+});
+
+/**
+ * @route POST /admin/verify-2fa-code
+ * @description Verify a 2FA code
+ * @access Public
+ */
+router.post('/verify-2fa-code', async (req, res) => {
+  try {
+    const { code } = req.body;
+
+    if (!code || code.length !== 6) {
+      return res.status(400).json({
+        error: 'Please enter a 6-digit code'
+      });
+    }
+
+    // Find the most recent unused code for the admin email
+    const twoFactorCode = await TwoFactorCode.findOne({
+      email: 'crittertrackowner@gmail.com',
+      used: false
+    }).sort({ created_at: -1 });
+
+    if (!twoFactorCode) {
+      return res.status(400).json({
+        error: 'No verification code found. Please request a new code.'
+      });
+    }
+
+    // Check if code has expired
+    if (new Date() > twoFactorCode.expires_at) {
+      twoFactorCode.used = true; // Mark as used/expired
+      await twoFactorCode.save();
+      return res.status(400).json({
+        error: 'Verification code has expired. Please request a new code.'
+      });
+    }
+
+    // Verify the code
+    const isValid = verifyCode(code, twoFactorCode.code_hash, twoFactorCode.salt);
+
+    if (!isValid) {
+      // Increment attempts and check for blocking
+      twoFactorCode.attempts += 1;
+      twoFactorCode.last_attempt_at = new Date();
+
+      if (twoFactorCode.attempts >= 5) {
+        twoFactorCode.blocked = true;
+        await twoFactorCode.save();
+
+        return res.status(403).json({
+          error: 'Too many failed attempts. Your account has been temporarily blocked.'
+        });
+      }
+
+      await twoFactorCode.save();
+      return res.status(400).json({
+        error: 'Invalid verification code. Please try again.'
+      });
+    }
+
+    // Code is valid - mark as used and save
+    twoFactorCode.used = true;
+    await twoFactorCode.save();
+
+    res.json({
+      success: true,
+      message: 'Verification code successfully verified'
+    });
+  } catch (error) {
+    console.error('Error verifying 2FA code:', error);
+    res.status(500).json({ error: 'Failed to verify verification code' });
+  }
+});
+
 module.exports = router;
 // Exposed so other route modules (e.g. dashboard-stats) can read the real backup
 // metadata instead of duplicating/mocking it.
