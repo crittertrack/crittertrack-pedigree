@@ -177,6 +177,37 @@ router.get('/animals/public-all', async (req, res) => {
     }
 });
 
+// GET /api/public/litters/public-all - Fetch ALL litters without authentication
+// IMPORTANT: This MUST come BEFORE /litters/:creatorId_public (if such route exists)
+// This endpoint is specifically for breeding galleries that need to display litter data publicly
+// without requiring user login. Returns all litters from the database with all fields.
+router.get('/litters/public-all', async (req, res) => {
+    try {
+        console.log('[PUBLIC-LITTERS-ALL] Fetching all litters from database...');
+        
+        // Use Mongoose Litter model to get ALL litters with ALL fields
+        // This is needed because breeding galleries filter client-side by sireId_public, damId_public, etc.
+        const litters = await Litter.find({})
+            .select('-__v')  // Exclude only the MongoDB version key
+            .lean();         // Return plain JavaScript objects for better performance
+        
+        console.log(`[PUBLIC-LITTERS-ALL] Successfully fetched ${litters.length} litters`);
+        
+        // Add cache headers for better performance (5 minutes cache)
+        // This reduces database load for frequently accessed public pages
+        res.set('Cache-Control', 'public, max-age=300'); // 5 minutes
+        
+        // Return in the standard { data: [...] } format that the frontend expects
+        res.status(200).json({ data: litters });
+    } catch (error) {
+        console.error('[PUBLIC-LITTERS-ALL] Error fetching litters:', error);
+        res.status(500).json({ 
+            error: 'Failed to fetch litters',
+            message: error.message 
+        });
+    }
+});
+
 // GET /api/public/animals/:creatorId_public
 // 2. Gets all publicly visible animals belonging to a specific owner.
 router.get('/animals/:creatorId_public', async (req, res) => {
