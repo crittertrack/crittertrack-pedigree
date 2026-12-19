@@ -558,62 +558,64 @@ router.get('/global/animals', async (req, res) => {
     }
 });
 
+
 // --- Get offspring for a specific animal (public endpoint) ---
 // GET /api/public/animal/:id_public/offspring
-// Works for both authenticated and unauthenticated users
-// Authenticated: returns ALL offspring (private + public)
-// Unauthenticated: returns only PUBLIC offspring
+// Unauthenticated: returns publicly displayed offspring from ALL breeders.
+// Authenticated: additionally returns private offspring owned by the requester.
 router.get('/animal/:id_public/offspring', async (req, res) => {
     try {
-        const { id_public } = req.params;
-        const animalIdPublic = parseInt(id_public, 10);
+        const animalIdPublic = String(req.params.id_public || '').trim();
 
-        if (isNaN(animalIdPublic)) {
+        console.log('[PUBLIC-OFFSPRING] ID received:', {
+    params: req.params,
+    originalUrl: req.originalUrl,
+    animalIdPublic
+});
+
+        if (!animalIdPublic) {
             return res.status(400).json({ message: 'Invalid animal ID.' });
         }
 
         const { Litter, Animal } = require('../database/models');
-        
-        // Check if request has authentication (optional)
-        // Note: This route is public, so req.user may or may not exist
+
+        // Optional authentication
         const authHeader = req.headers.authorization;
         let authenticatedUserId = null;
-        
+
         if (authHeader && authHeader.startsWith('Bearer ')) {
             try {
                 const jwt = require('jsonwebtoken');
                 const token = authHeader.substring(7);
-                const decoded = jwt.verify(token, process.env.JWT_SECRET || 'your-secret-key');
+                const decoded = jwt.verify(
+                    token,
+                    process.env.JWT_SECRET || 'your-secret-key'
+                );
                 authenticatedUserId = decoded.id;
             } catch (err) {
-                // Invalid token, treat as unauthenticated
-                console.log('Invalid token in public offspring endpoint, treating as unauthenticated');
+                // Invalid token: treat as unauthenticated.
             }
         }
 
         const isAuthenticated = !!authenticatedUserId;
 
-        // Find all offspring where this animal is either sire or dam
-        let allOffspring = [];
-
-        // ALWAYS get public offspring first
+        // Find all publicly displayed offspring, regardless of breeder.
         const publicOffspring = await PublicAnimal.find({
+            isDisplay: true,
             $or: [
                 { sireId_public: animalIdPublic },
                 { damId_public: animalIdPublic }
             ]
         }).lean();
 
-        // Use a map to deduplicate by id_public
         const offspringMap = new Map();
-        
+
         publicOffspring.forEach(animal => {
             offspringMap.set(animal.id_public, animal);
         });
 
+        // Authenticated users can additionally see their own private offspring.
         if (isAuthenticated) {
-            // For authenticated users: ALSO include their own private offspring
-            // Only add private offspring that the authenticated user owns
             const privateOffspring = await Animal.find({
                 $or: [
                     { sireId_public: animalIdPublic },
@@ -621,8 +623,7 @@ router.get('/animal/:id_public/offspring', async (req, res) => {
                 ],
                 creatorId: authenticatedUserId
             }).lean();
-            
-            // Add private offspring (won't duplicate if already in public collection)
+
             privateOffspring.forEach(animal => {
                 if (!offspringMap.has(animal.id_public)) {
                     offspringMap.set(animal.id_public, animal);
@@ -630,28 +631,31 @@ router.get('/animal/:id_public/offspring', async (req, res) => {
             });
         }
 
-        allOffspring = Array.from(offspringMap.values());
+        const allOffspring = Array.from(offspringMap.values());
 
-        // Group offspring by litter (based on birthDate and other parent)
+        // Group offspring by birth date and other parent.
         const litterGroups = new Map();
 
         for (const offspring of allOffspring) {
-            // Determine the other parent ID
-            const isSire = offspring.sireId_public === animalIdPublic;
-            const otherParentId = isSire 
+            const isSire = String(offspring.sireId_public) === animalIdPublic;
+
+            const otherParentId = isSire
                 ? offspring.damId_public
                 : offspring.sireId_public;
+
             const otherParentType = isSire ? 'dam' : 'sire';
 
-            // Create a unique key for the litter based on birthDate and other parent
-            const birthDate = offspring.birthDate ? new Date(offspring.birthDate).toISOString().split('T')[0] : 'unknown';
+            const birthDate = offspring.birthDate
+                ? new Date(offspring.birthDate).toISOString().split('T')[0]
+                : 'unknown';
+
             const litterKey = `${birthDate}_${otherParentId || 'none'}`;
 
             if (!litterGroups.has(litterKey)) {
                 litterGroups.set(litterKey, {
                     birthDate: offspring.birthDate,
-                    otherParentId: otherParentId,
-                    otherParentType: otherParentType,
+                    otherParentId,
+                    otherParentType,
                     offspring: []
                 });
             }
@@ -659,53 +663,61 @@ router.get('/animal/:id_public/offspring', async (req, res) => {
             litterGroups.get(litterKey).offspring.push(offspring);
         }
 
-        // Convert to array and fetch additional data for each litter
+        // Add litter and other-parent information.
         const littersWithOffspring = await Promise.all(
-            Array.from(litterGroups.values()).map(async (group) => {
-                // Try to find a matching litter record
+            Array.from(litterGroups.values()).map(async group => {
                 let litterRecord = null;
+
                 if (group.birthDate && group.otherParentId) {
                     litterRecord = await Litter.findOne({
                         birthDate: group.birthDate,
                         $or: [
-                            { sireId_public: animalIdPublic, damId_public: group.otherParentId },
-                            { sireId_public: group.otherParentId, damId_public: animalIdPublic }
+                            {
+                                sireId_public: animalIdPublic,
+                                damId_public: group.otherParentId
+                            },
+                            {
+                                sireId_public: group.otherParentId,
+                                damId_public: animalIdPublic
+                            }
                         ]
                     }).lean();
                 }
 
-                // Fetch other parent data
                 let otherParent = null;
+
                 if (group.otherParentId) {
                     if (isAuthenticated) {
-                        // For authenticated users: try private Animal first (their own animals)
-                        otherParent = await Animal.findOne({ 
+                        otherParent = await Animal.findOne({
                             id_public: group.otherParentId,
-                            creatorId: authenticatedUserId 
+                            creatorId: authenticatedUserId
                         }).lean();
-                        
-                        // If not found in own animals, try PublicAnimal
+
                         if (!otherParent) {
-                            otherParent = await PublicAnimal.findOne({ id_public: group.otherParentId }).lean();
+                            otherParent = await PublicAnimal.findOne({
+                                id_public: group.otherParentId
+                            }).lean();
                         }
 
-                        // If still not found, check Animal collection (for hidden/private animals)
-                        // Only return basic display info, no sensitive data
                         if (!otherParent) {
-                            const privateParent = await Animal.findOne({ id_public: group.otherParentId })
+                            const privateParent = await Animal.findOne({
+                                id_public: group.otherParentId
+                            })
                                 .select('id_public name prefix suffix gender imageUrl photoUrl species')
                                 .lean();
+
                             if (privateParent) {
                                 otherParent = {
                                     ...privateParent,
-                                    isHidden: true // Flag to indicate this parent is not publicly accessible
+                                    isHidden: true
                                 };
                             }
                         }
                     } else {
-                        // For unauthenticated users: ONLY show public parents
-                        otherParent = await PublicAnimal.findOne({ id_public: group.otherParentId }).lean();
-                        // If not found in PublicAnimal, leave as null (will show as "Unknown")
+                        otherParent = await PublicAnimal.findOne({
+                            id_public: group.otherParentId,
+                            isDisplay: true
+                        }).lean();
                     }
                 }
 
@@ -713,9 +725,13 @@ router.get('/animal/:id_public/offspring', async (req, res) => {
                     litterId: litterRecord?._id || null,
                     litterName: litterRecord?.breedingPairCodeName || null,
                     birthDate: group.birthDate,
-                    sireId_public: group.otherParentType === 'dam' ? animalIdPublic : group.otherParentId,
-                    damId_public: group.otherParentType === 'sire' ? animalIdPublic : group.otherParentId,
-                    otherParent: otherParent,
+                    sireId_public: group.otherParentType === 'dam'
+                        ? animalIdPublic
+                        : group.otherParentId,
+                    damId_public: group.otherParentType === 'sire'
+                        ? animalIdPublic
+                        : group.otherParentId,
+                    otherParent,
                     otherParentType: group.otherParentType,
                     offspring: group.offspring,
                     numberBorn: group.offspring.length
@@ -723,22 +739,34 @@ router.get('/animal/:id_public/offspring', async (req, res) => {
             })
         );
 
-        // Sort by birth date (most recent first)
+        // Most recent litters first.
         littersWithOffspring.sort((a, b) => {
             if (!a.birthDate) return 1;
             if (!b.birthDate) return -1;
             return new Date(b.birthDate) - new Date(a.birthDate);
         });
 
-        // Filter out litters with no offspring (can happen when all offspring are private in public view)
-        const filteredLitters = littersWithOffspring.filter(litter => litter.offspring && litter.offspring.length > 0);
+        res.status(200).json(
+            littersWithOffspring.filter(
+                litter => litter.offspring && litter.offspring.length > 0
+            )
+        );
 
-        res.status(200).json(filteredLitters);
     } catch (error) {
-        console.error('Error fetching offspring:', error);
-        res.status(500).json({ message: 'Internal server error while fetching offspring.' });
-    }
+    console.error('[PUBLIC-OFFSPRING] ERROR:', {
+        message: error.message,
+        name: error.name,
+        stack: error.stack,
+        animalIdPublic: req.params.id_public
+    });
+
+    res.status(500).json({
+        message: 'Internal server error while fetching offspring.',
+        error: error.message
+    });
+}
 });
+
 
 // --- Marketplace: Animals for sale or stud (public endpoint) ---
 // GET /api/public/marketplace
