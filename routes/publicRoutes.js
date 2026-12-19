@@ -559,48 +559,19 @@ router.get('/global/animals', async (req, res) => {
 });
 
 
+
 // --- Get offspring for a specific animal (public endpoint) ---
 // GET /api/public/animal/:id_public/offspring
-// Unauthenticated: returns publicly displayed offspring from ALL breeders.
-// Authenticated: additionally returns private offspring owned by the requester.
+// Returns publicly displayed offspring from ALL breeders.
 router.get('/animal/:id_public/offspring', async (req, res) => {
     try {
         const animalIdPublic = String(req.params.id_public || '').trim();
 
-       if (!animalIdPublic) {
-    return res.status(400).json({
-        message: 'Invalid animal ID.',
-        debug: {
-            params: req.params,
-            originalUrl: req.originalUrl,
-            receivedId: req.params.id_public
-        }
-    });
-}
-
-        const { Litter, Animal } = require('../database/models');
-
-        // Optional authentication
-        const authHeader = req.headers.authorization;
-        let authenticatedUserId = null;
-
-        if (authHeader && authHeader.startsWith('Bearer ')) {
-            try {
-                const jwt = require('jsonwebtoken');
-                const token = authHeader.substring(7);
-                const decoded = jwt.verify(
-                    token,
-                    process.env.JWT_SECRET || 'your-secret-key'
-                );
-                authenticatedUserId = decoded.id;
-            } catch (err) {
-                // Invalid token: treat as unauthenticated.
-            }
+        if (!animalIdPublic) {
+            return res.status(400).json({ message: 'Invalid animal ID.' });
         }
 
-        const isAuthenticated = !!authenticatedUserId;
-
-        // Find all publicly displayed offspring, regardless of breeder.
+        // Find offspring in the public collection across ALL breeders.
         const publicOffspring = await PublicAnimal.find({
             isDisplay: true,
             $or: [
@@ -609,27 +580,58 @@ router.get('/animal/:id_public/offspring', async (req, res) => {
             ]
         }).lean();
 
+        // Also retrieve source records to catch parent relationships
+        // that have not yet synced to the public collection.
+        const privateOffspring = await Animal.find({
+            $or: [
+                { sireId_public: animalIdPublic },
+                { damId_public: animalIdPublic }
+            ]
+        })
+        .select('id_public sireId_public damId_public')
+        .lean();
+
+        // Build a map of source parent IDs.
+        const parentMap = {};
+        privateOffspring.forEach(animal => {
+            if (animal.id_public) {
+                parentMap[animal.id_public] = {
+                    sireId_public: animal.sireId_public || null,
+                    damId_public: animal.damId_public || null
+                };
+            }
+        });
+
+        // Merge public offspring and backfill missing parent IDs.
         const offspringMap = new Map();
 
         publicOffspring.forEach(animal => {
-            offspringMap.set(animal.id_public, animal);
+            const source = parentMap[animal.id_public];
+
+            const offspring = {
+                ...animal,
+                sireId_public: animal.sireId_public || source?.sireId_public || null,
+                damId_public: animal.damId_public || source?.damId_public || null
+            };
+
+            offspringMap.set(offspring.id_public, offspring);
         });
 
-        // Authenticated users can additionally see their own private offspring.
-        if (isAuthenticated) {
-            const privateOffspring = await Animal.find({
-                $or: [
-                    { sireId_public: animalIdPublic },
-                    { damId_public: animalIdPublic }
-                ],
-                creatorId: authenticatedUserId
+        // Include source records only when their corresponding public profile exists.
+        // This avoids exposing private animals.
+        for (const animal of privateOffspring) {
+            const publicAnimal = await PublicAnimal.findOne({
+                id_public: animal.id_public,
+                isDisplay: true
             }).lean();
 
-            privateOffspring.forEach(animal => {
-                if (!offspringMap.has(animal.id_public)) {
-                    offspringMap.set(animal.id_public, animal);
-                }
-            });
+            if (publicAnimal && !offspringMap.has(animal.id_public)) {
+                offspringMap.set(animal.id_public, {
+                    ...publicAnimal,
+                    sireId_public: publicAnimal.sireId_public || animal.sireId_public || null,
+                    damId_public: publicAnimal.damId_public || animal.damId_public || null
+                });
+            }
         }
 
         const allOffspring = Array.from(offspringMap.values());
@@ -688,38 +690,10 @@ router.get('/animal/:id_public/offspring', async (req, res) => {
                 let otherParent = null;
 
                 if (group.otherParentId) {
-                    if (isAuthenticated) {
-                        otherParent = await Animal.findOne({
-                            id_public: group.otherParentId,
-                            creatorId: authenticatedUserId
-                        }).lean();
-
-                        if (!otherParent) {
-                            otherParent = await PublicAnimal.findOne({
-                                id_public: group.otherParentId
-                            }).lean();
-                        }
-
-                        if (!otherParent) {
-                            const privateParent = await Animal.findOne({
-                                id_public: group.otherParentId
-                            })
-                                .select('id_public name prefix suffix gender imageUrl photoUrl species')
-                                .lean();
-
-                            if (privateParent) {
-                                otherParent = {
-                                    ...privateParent,
-                                    isHidden: true
-                                };
-                            }
-                        }
-                    } else {
-                        otherParent = await PublicAnimal.findOne({
-                            id_public: group.otherParentId,
-                            isDisplay: true
-                        }).lean();
-                    }
+                    otherParent = await PublicAnimal.findOne({
+                        id_public: group.otherParentId,
+                        isDisplay: true
+                    }).lean();
                 }
 
                 return {
@@ -754,19 +728,13 @@ router.get('/animal/:id_public/offspring', async (req, res) => {
         );
 
     } catch (error) {
-    console.error('[PUBLIC-OFFSPRING] ERROR:', {
-        message: error.message,
-        name: error.name,
-        stack: error.stack,
-        animalIdPublic: req.params.id_public
-    });
-
-    res.status(500).json({
-        message: 'Internal server error while fetching offspring.',
-        error: error.message
-    });
-}
+        console.error('[PUBLIC-OFFSPRING] ERROR:', error);
+        res.status(500).json({
+            message: 'Internal server error while fetching offspring.'
+        });
+    }
 });
+
 
 
 // --- Marketplace: Animals for sale or stud (public endpoint) ---
