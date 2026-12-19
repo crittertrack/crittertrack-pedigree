@@ -242,6 +242,36 @@ router.get('/litters/public-all', async (req, res) => {
     }
 });
 
+// GET /api/public/litters/:creatorId_public
+// Returns ALL litters created by a given public creator ID (e.g., "CTU2"),
+// without authentication. Filters by creatorId ObjectId resolved via PublicProfile.
+// Accepts string public IDs (CTU2) like /animals/:creatorId_public does.
+router.get('/litters/:creatorId_public', async (req, res) => {
+    try {
+        const creatorId_public = req.params.creatorId_public;
+
+        if (!creatorId_public) {
+            return res.status(400).json({ message: 'Invalid public creator ID format.' });
+        }
+
+        const profile = await PublicProfile.findOne({ id_public: creatorId_public }).select('userId_backend').lean();
+        if (!profile) {
+            return res.status(404).json({ message: 'Creator not found.' });
+        }
+
+        const litters = await Litter.find({ creatorId: profile.userId_backend })
+            .select('-__v')
+            .sort({ birthDate: -1 })
+            .lean();
+
+        res.set('Cache-Control', 'public, max-age=300');
+        res.status(200).json(litters);
+    } catch (error) {
+        console.error('[PUBLIC-LITTERS-BY-CREATOR] Error fetching litters:', error);
+        res.status(500).json({ error: 'Failed to fetch litters', message: error.message });
+    }
+});
+
 // GET /api/public/animals/:creatorId_public
 // 2. Gets all publicly visible animals belonging to a specific owner.
 router.get('/animals/:creatorId_public', async (req, res) => {

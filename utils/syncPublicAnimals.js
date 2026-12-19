@@ -48,6 +48,14 @@ const buildPublicAnimalFields = (a) => ({
     studFeeCurrency: a.studFeeCurrency || 'USD',
     publicRemarks: a.publicRemarks || null,
     tags: a.tags || [],
+    // Morningstar / new behavior & welfare fields (added Dec 2026 backend fix)
+    behavioralTemperament: a.behavioralTemperament || null,
+    handling: a.handling || null,
+    activity: a.activity || null,
+    confidence: a.confidence || null,
+    about: a.about || null,
+    projects: a.projects || [],
+
     // NOTE: originalCreatorId_public does NOT exist on the Animal schema - the transfer flow only
     // ever sets animal.originalCreatorId (an ObjectId ref to the original breeder). Reading
     // a.originalCreatorId_public here always yielded null, so the transfer icon could never render
