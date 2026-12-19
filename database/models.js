@@ -937,11 +937,18 @@ const PublicAnimalSchema = new mongoose.Schema({
     waterParameterChecks: { type: String, default: null },
     primaryVet: { type: String, default: null },
     
-    // Behavior fields
-    temperament: { type: String, default: null },
-    handlingTolerance: { type: String, default: null },
-    socialStructure: { type: String, default: null },
-    activityCycle: { type: String, default: null },
+    // Behavior & Welfare fields
+temperament: { type: String, default: null },
+behavioralTemperament: { type: String, default: null },
+about: { type: String, default: null },
+handling: { type: String, default: null },
+activityLevel: { type: String, default: null },
+confidence: { type: String, default: null },
+projects: [{ type: String, trim: true }],
+
+handlingTolerance: { type: String, default: null },
+socialStructure: { type: String, default: null },
+activityCycle: { type: String, default: null },
     
     // End of Life fields
     causeOfDeath: { type: String, default: null },
