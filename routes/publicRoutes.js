@@ -567,15 +567,16 @@ router.get('/animal/:id_public/offspring', async (req, res) => {
     try {
         const animalIdPublic = String(req.params.id_public || '').trim();
 
-        console.log('[PUBLIC-OFFSPRING] ID received:', {
-    params: req.params,
-    originalUrl: req.originalUrl,
-    animalIdPublic
-});
-
-        if (!animalIdPublic) {
-            return res.status(400).json({ message: 'Invalid animal ID.' });
+       if (!animalIdPublic) {
+    return res.status(400).json({
+        message: 'Invalid animal ID.',
+        debug: {
+            params: req.params,
+            originalUrl: req.originalUrl,
+            receivedId: req.params.id_public
         }
+    });
+}
 
         const { Litter, Animal } = require('../database/models');
 
