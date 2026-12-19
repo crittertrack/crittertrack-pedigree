@@ -145,29 +145,46 @@ router.get('/animals', async (req, res) => {
     }
 });
 
-// GET /api/public/animals/public-all - Fetch ALL animals without authentication
+// GET /api/public/animals/public-all - Fetch ALL animals without authentication (paginated)
 // IMPORTANT: This MUST come BEFORE /animals/:creatorId_public to avoid being caught by the dynamic route
 // This endpoint is specifically for breeding galleries (breeding males, breeding females,
 // offspring, and litters) that need to display data publicly without requiring user login.
-// Returns all animals from the database with all fields for public breeding gallery pages.
+// Returns animals in paginated sets; use ?page=N&limit=M to page through results.
+// Default limit is 500 per page (sets of 500). Max recommended 500 to avoid timeouts.
 router.get('/animals/public-all', async (req, res) => {
     try {
         console.log('[PUBLIC-ALL] Fetching all animals from database...');
         
+        const page = Math.max(1, parseInt(req.query.page) || 1);
+        const limit = Math.min(500, Math.max(1, parseInt(req.query.limit) || 500));
+        const skip = (page - 1) * limit;
+        
         // Use Mongoose Animal model (not PublicAnimal) to get ALL animals with ALL fields
         // This is needed because breeding galleries filter client-side by creatorId_public, status, etc.
-        const animals = await Animal.find({})
-            .select('-__v')  // Exclude only the MongoDB version key
-            .lean();         // Return plain JavaScript objects for better performance
+        const [animals, total] = await Promise.all([
+            Animal.find({})
+                .skip(skip)
+                .limit(limit)
+                .select('-__v')  // Exclude only the MongoDB version key
+                .lean(),         // Return plain JavaScript objects for better performance
+            Animal.countDocuments({})
+        ]);
         
-        console.log(`[PUBLIC-ALL] Successfully fetched ${animals.length} animals`);
+        console.log(`[PUBLIC-ALL] Page ${page}: fetched ${animals.length} animals (total: ${total})`);
         
         // Add cache headers for better performance (5 minutes cache)
         // This reduces database load for frequently accessed public pages
         res.set('Cache-Control', 'public, max-age=300'); // 5 minutes
         
         // Return in the standard { data: [...] } format that the frontend expects
-        res.status(200).json({ data: animals });
+        // also include pagination metadata: page, limit, total, hasMore
+        res.status(200).json({
+            data: animals,
+            page,
+            limit,
+            total,
+            hasMore: (skip + animals.length) < total
+        });
     } catch (error) {
         console.error('[PUBLIC-ALL] Error fetching animals:', error);
         res.status(500).json({ 
@@ -177,28 +194,45 @@ router.get('/animals/public-all', async (req, res) => {
     }
 });
 
-// GET /api/public/litters/public-all - Fetch ALL litters without authentication
+// GET /api/public/litters/public-all - Fetch ALL litters without authentication (paginated)
 // IMPORTANT: This MUST come BEFORE /litters/:creatorId_public (if such route exists)
 // This endpoint is specifically for breeding galleries that need to display litter data publicly
-// without requiring user login. Returns all litters from the database with all fields.
+// without requiring user login. Returns litters in paginated sets; use ?page=N&limit=M.
+// Default limit is 500 per page (sets of 500). Max recommended 500 to avoid timeouts.
 router.get('/litters/public-all', async (req, res) => {
     try {
         console.log('[PUBLIC-LITTERS-ALL] Fetching all litters from database...');
         
+        const page = Math.max(1, parseInt(req.query.page) || 1);
+        const limit = Math.min(500, Math.max(1, parseInt(req.query.limit) || 500));
+        const skip = (page - 1) * limit;
+        
         // Use Mongoose Litter model to get ALL litters with ALL fields
         // This is needed because breeding galleries filter client-side by sireId_public, damId_public, etc.
-        const litters = await Litter.find({})
-            .select('-__v')  // Exclude only the MongoDB version key
-            .lean();         // Return plain JavaScript objects for better performance
+        const [litters, total] = await Promise.all([
+            Litter.find({})
+                .skip(skip)
+                .limit(limit)
+                .select('-__v')  // Exclude only the MongoDB version key
+                .lean(),         // Return plain JavaScript objects for better performance
+            Litter.countDocuments({})
+        ]);
         
-        console.log(`[PUBLIC-LITTERS-ALL] Successfully fetched ${litters.length} litters`);
+        console.log(`[PUBLIC-LITTERS-ALL] Page ${page}: fetched ${litters.length} litters (total: ${total})`);
         
         // Add cache headers for better performance (5 minutes cache)
         // This reduces database load for frequently accessed public pages
         res.set('Cache-Control', 'public, max-age=300'); // 5 minutes
         
         // Return in the standard { data: [...] } format that the frontend expects
-        res.status(200).json({ data: litters });
+        // also include pagination metadata: page, limit, total, hasMore
+        res.status(200).json({
+            data: litters,
+            page,
+            limit,
+            total,
+            hasMore: (skip + litters.length) < total
+        });
     } catch (error) {
         console.error('[PUBLIC-LITTERS-ALL] Error fetching litters:', error);
         res.status(500).json({ 
