@@ -1130,13 +1130,13 @@ router.get('/litters/user/:id_public', async (req, res) => {
             isDisplayLitter: true
         })
             .select(
-                'litter_id_public breedingPairCodeName ' +
-                'sireId_public sirePrefixName damId_public damPrefixName ' +
-                'isPlanned birthDate birthDateUnknown pregnancyDate ' +
-                'expectedDueDate matingDate litterSizeBorn maleCount ' +
-                'femaleCount unknownCount notes images inbreedingCoefficient ' +
-                'expectedOutcomes'
-            )
+    'litter_id_public breedingPairCodeName ' +
+    'sireId_public sirePrefixName damId_public damPrefixName ' +
+    'isPlanned birthDate birthDateUnknown pregnancyDate ' +
+    'expectedDueDate matingDate litterSizeBorn maleCount ' +
+    'femaleCount unknownCount notes images inbreedingCoefficient ' +
+    'expectedOutcomes weaningConfirmed'
+)
             .sort({ isPlanned: -1, birthDate: -1 })
             .lean();
 
