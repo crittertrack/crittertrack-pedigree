@@ -1109,51 +1109,96 @@ router.get('/animal/:id_public/inbreeding', async (req, res) => {
     }
 });
 
+
 // GET /api/public/litters/user/:id_public
-// Returns litters marked isDisplayLitter for a given user.
+// Returns all litters marked isDisplayLitter for a given user.
+// Parent details are attached only when the parent exists in PublicAnimal.
 router.get('/litters/user/:id_public', async (req, res) => {
     try {
         const { id_public } = req.params;
-        const profile = await PublicProfile.findOne({ id_public }).select('userId_backend').lean();
-        if (!profile) return res.status(404).json({ message: 'User not found.' });
-        const litters = await Litter.find({ creatorId: profile.userId_backend, isDisplayLitter: true })
-            .select('litter_id_public breedingPairCodeName sireId_public sirePrefixName damId_public damPrefixName isPlanned birthDate birthDateUnknown pregnancyDate expectedDueDate matingDate litterSizeBorn maleCount femaleCount unknownCount notes images inbreedingCoefficient')
+
+        const profile = await PublicProfile.findOne({ id_public })
+            .select('userId_backend')
+            .lean();
+
+        if (!profile) {
+            return res.status(404).json({ message: 'User not found.' });
+        }
+
+        const litters = await Litter.find({
+            creatorId: profile.userId_backend,
+            isDisplayLitter: true
+        })
+            .select(
+                'litter_id_public breedingPairCodeName ' +
+                'sireId_public sirePrefixName damId_public damPrefixName ' +
+                'isPlanned birthDate birthDateUnknown pregnancyDate ' +
+                'expectedDueDate matingDate litterSizeBorn maleCount ' +
+                'femaleCount unknownCount notes images inbreedingCoefficient ' +
+                'expectedOutcomes'
+            )
             .sort({ isPlanned: -1, birthDate: -1 })
             .lean();
 
-        // Enrich each litter with parent data; only include litters where both parents are public
-        const parentIds = [...new Set(
-            litters.flatMap(l => [l.sireId_public, l.damId_public].filter(Boolean))
-        )];
-        let enrichedLitters = litters;
-        if (parentIds.length) {
-            const parentFields = { id_public: 1, prefix: 1, name: 1, suffix: 1, imageUrl: 1, photoUrl: 1, gender: 1, color: 1, species: 1 };
-            const [publicAnimals, privateAnimals] = await Promise.all([
-                PublicAnimal.find({ id_public: { $in: parentIds } }, parentFields).lean(),
-                Animal.find({ id_public: { $in: parentIds } }, parentFields).lean(),
-            ]);
-            // Build map (publicAnimals overwrite private if both exist)
-            const parentMap = {};
-            for (const a of [...privateAnimals, ...publicAnimals]) parentMap[a.id_public] = a;
-            const publicParentSet = new Set(publicAnimals.map(a => a.id_public));
-            // Only surface litters where both parents are in the public collection
-            enrichedLitters = litters.filter(l =>
-                l.sireId_public && l.damId_public &&
-                publicParentSet.has(l.sireId_public) &&
-                publicParentSet.has(l.damId_public)
-            );
-            for (const l of enrichedLitters) {
-                if (parentMap[l.sireId_public]) l.sireAnimal = parentMap[l.sireId_public];
-                if (parentMap[l.damId_public])  l.damAnimal  = parentMap[l.damId_public];
+        // Collect all parent IDs referenced by these litters.
+        const parentIds = [
+            ...new Set(
+                litters.flatMap(l => [
+                    l.sireId_public,
+                    l.damId_public
+                ].filter(Boolean))
+            )
+        ];
+
+        // Only retrieve parent information from the public animal collection.
+        const parentMap = {};
+
+        if (parentIds.length > 0) {
+            const parentFields = {
+                id_public: 1,
+                prefix: 1,
+                name: 1,
+                suffix: 1,
+                imageUrl: 1,
+                photoUrl: 1,
+                gender: 1,
+                sex: 1,
+                color: 1,
+                species: 1,
+                projects: 1
+            };
+
+            const publicAnimals = await PublicAnimal.find({
+                id_public: { $in: parentIds }
+            }, parentFields).lean();
+
+            for (const animal of publicAnimals) {
+                parentMap[animal.id_public] = animal;
             }
         }
 
-        res.status(200).json(enrichedLitters);
+        // Keep every displayable litter, even if one or both parents
+        // are missing from the public animal collection.
+        const enrichedLitters = litters.map(litter => ({
+            ...litter,
+            sireAnimal: litter.sireId_public
+                ? parentMap[litter.sireId_public] || null
+                : null,
+            damAnimal: litter.damId_public
+                ? parentMap[litter.damId_public] || null
+                : null
+        }));
+
+        return res.status(200).json(enrichedLitters);
+
     } catch (error) {
         console.error('Error fetching public litters:', error);
-        res.status(500).json({ message: 'Internal server error.' });
+        return res.status(500).json({
+            message: 'Internal server error.'
+        });
     }
 });
+
 
 // GET /api/public/ratings/:id_public
 // Returns aggregate rating + recent reviews for a breeder (public, no auth required)
