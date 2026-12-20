@@ -1165,7 +1165,8 @@ router.get('/litters/user/:id_public', async (req, res) => {
                 sex: 1,
                 color: 1,
                 species: 1,
-                projects: 1
+                projects: 1,
+                geneticCode: 1
             };
 
             const publicAnimals = await PublicAnimal.find({
