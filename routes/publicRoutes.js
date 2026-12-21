@@ -743,53 +743,83 @@ router.get('/animal/:id_public/offspring', async (req, res) => {
 router.get('/marketplace', async (req, res) => {
     try {
         const query = req.query || {};
-        const type = query.type || 'all'; // 'sale', 'stud', or 'all'
+        const type = ['sale', 'stud', 'all'].includes(String(query.type || '').toLowerCase())
+            ? String(query.type || 'all').toLowerCase()
+            : 'all';
+
         const page = Math.max(1, parseInt(query.page, 10) || 1);
         const limit = Math.min(50, Math.max(1, parseInt(query.limit, 10) || 20));
         const skip = (page - 1) * limit;
 
-        // Build the base filter - only public animals that are for sale or available for breeding
-        const filter = {
-            isDisplay: true // Must have public profile enabled
-        };
-        
+        // Keep separate OR conditions together so the search filter cannot
+        // accidentally overwrite the sale/stud or placement filters.
+        const filter = { isDisplay: true };
+        const andConditions = [];
+
+        // Listing type.
         if (type === 'sale') {
             filter.isForSale = true;
         } else if (type === 'stud') {
             filter.availableForBreeding = true;
         } else {
-            // 'all' - either for sale OR available for breeding
-            filter.$or = [
-                { isForSale: true },
-                { availableForBreeding: true }
-            ];
+            andConditions.push({
+                $or: [
+                    { isForSale: true },
+                    { availableForBreeding: true }
+                ]
+            });
         }
 
-        // Species filter
+        // Sale placement filter.
+        // "pet" and "breeder" are the values sent by the Marketplace UI.
+        // For "all", retain stud-only listings while filtering sale listings
+        // to the selected placement.
+        const placement = String(query.salePlacementType || '').trim().toLowerCase();
+        if (placement === 'pet' || placement === 'breeder') {
+            if (type === 'sale') {
+                filter.salePlacementType = placement;
+            } else if (type === 'all') {
+                andConditions.push({
+                    $or: [
+                        { availableForBreeding: true },
+                        {
+                            isForSale: true,
+                            salePlacementType: placement
+                        }
+                    ]
+                });
+            }
+        }
+
+        // Species filter.
         if (query.species) {
-            filter.species = { $regex: query.species, $options: 'i' };
+            filter.species = { $regex: String(query.species), $options: 'i' };
         }
 
-        // Gender filter
+        // Gender filter.
         if (query.gender) {
             filter.gender = query.gender;
         }
 
-        // Country filter - filter by owner's country
-        let countryFilteredcreatorIds = null;
+        // Country filter - filter by owner's country.
         if (query.country) {
             const countryQuery = { country: query.country };
-            // If filtering US and a state is provided, also filter by state
+
+            // If filtering the US and a state is provided, also filter by state.
             if (query.country === 'US' && query.state) {
                 countryQuery.state = query.state;
             }
+
             const usersInCountry = await User.find(countryQuery)
                 .select('id_public')
                 .lean();
-            countryFilteredcreatorIds = usersInCountry.map(u => u.id_public);
-            
-            // If no users found in that country, return empty results
-            if (countryFilteredcreatorIds.length === 0) {
+
+            const countryFilteredCreatorIds = usersInCountry
+                .map(user => user.id_public)
+                .filter(Boolean);
+
+            // If no users were found in that country, return empty results.
+            if (countryFilteredCreatorIds.length === 0) {
                 return res.status(200).json({
                     animals: [],
                     pagination: {
@@ -800,44 +830,49 @@ router.get('/marketplace', async (req, res) => {
                     }
                 });
             }
-            
-            filter.creatorId_public = { $in: countryFilteredcreatorIds };
+
+            filter.creatorId_public = { $in: countryFilteredCreatorIds };
         }
 
-        // Search by name or ID
+        // Search by animal name or public ID.
         if (query.search) {
-            const searchFilter = [
-                { name: { $regex: query.search, $options: 'i' } },
-                { id_public: { $regex: query.search, $options: 'i' } }
-            ];
-            if (filter.$or) {
-                // Already have $or, need to use $and
-                filter.$and = [
-                    { $or: filter.$or },
-                    { $or: searchFilter }
-                ];
-                delete filter.$or;
-            } else {
-                filter.$or = searchFilter;
+            const searchTerm = String(query.search).trim();
+            if (searchTerm) {
+                andConditions.push({
+                    $or: [
+                        { name: { $regex: searchTerm, $options: 'i' } },
+                        { id_public: { $regex: searchTerm, $options: 'i' } }
+                    ]
+                });
             }
         }
 
-        // Price range filters (for sale animals)
+        // Price range filters (for sale/stud listings).
         if (query.minPrice || query.maxPrice) {
             const priceFilter = {};
-            if (query.minPrice) priceFilter.$gte = parseFloat(query.minPrice);
-            if (query.maxPrice) priceFilter.$lte = parseFloat(query.maxPrice);
-            
-            // Only apply to sale price if filtering for sale, or both if filtering all
-            if (type === 'sale') {
-                filter.salePriceAmount = priceFilter;
-            } else if (type === 'stud') {
-                filter.studFeeAmount = priceFilter;
+
+            if (query.minPrice !== undefined && query.minPrice !== '') {
+                const minPrice = Number(query.minPrice);
+                if (Number.isFinite(minPrice)) priceFilter.$gte = minPrice;
             }
-            // For 'all', skip price filter as it's complex to combine
+
+            if (query.maxPrice !== undefined && query.maxPrice !== '') {
+                const maxPrice = Number(query.maxPrice);
+                if (Number.isFinite(maxPrice)) priceFilter.$lte = maxPrice;
+            }
+
+            if (Object.keys(priceFilter).length > 0) {
+                if (type === 'sale') {
+                    filter.salePriceAmount = priceFilter;
+                } else if (type === 'stud') {
+                    filter.studFeeAmount = priceFilter;
+                }
+                // As in the existing endpoint, price filtering is not applied
+                // to "all" because sale prices and stud fees are different fields.
+            }
         }
 
-        // Currency filter
+        // Currency filter.
         if (query.currency) {
             if (type === 'sale') {
                 filter.salePriceCurrency = query.currency;
@@ -846,46 +881,61 @@ router.get('/marketplace', async (req, res) => {
             }
         }
 
-        // Use Animal collection to search across ALL users' animals
+        if (andConditions.length > 0) {
+            filter.$and = andConditions;
+        }
+
+        // Use the Animal collection to search across all users' animals.
         const Model = Animal;
 
-        // Get total count for pagination
+        // Count the fully filtered result set for pagination.
         const total = await Model.countDocuments(filter);
 
-        // Get animals with owner info
+        // Fetch the requested page.
         const animals = await Model.find(filter)
-            .sort({ updatedAt: -1 }) // Most recently updated first
+            .sort({ updatedAt: -1 })
             .skip(skip)
             .limit(limit)
             .lean();
 
-        // Fetch owner info for each animal - use creatorId_public to look up owners
-        const ownerPublicIds = [...new Set(animals.map(a => a.creatorId_public).filter(Boolean))];
-        const owners = await User.find({ id_public: { $in: ownerPublicIds } })
-            .select('id_public personalName breederName showBreederName country state profileImage')
-            .lean();
-        
+        // Fetch owner information for each animal.
+        const ownerPublicIds = [
+            ...new Set(animals.map(animal => animal.creatorId_public).filter(Boolean))
+        ];
+
+        const owners = ownerPublicIds.length > 0
+            ? await User.find({ id_public: { $in: ownerPublicIds } })
+                .select('id_public personalName breederName showBreederName country state profileImage')
+                .lean()
+            : [];
+
         const ownerMap = {};
-        owners.forEach(o => {
-            ownerMap[o.id_public] = {
-                id_public: o.id_public,
-                displayName: o.showBreederName && o.breederName ? o.breederName : o.personalName,
-                country: o.country || null,
-                state: o.state || null,
-                profileImage: o.profileImage || null
+        owners.forEach(owner => {
+            ownerMap[owner.id_public] = {
+                id_public: owner.id_public,
+                displayName: owner.showBreederName && owner.breederName
+                    ? owner.breederName
+                    : owner.personalName,
+                country: owner.country || null,
+                state: owner.state || null,
+                profileImage: owner.profileImage || null
             };
         });
 
-        // Enrich animals with owner display info
+        // Add owner display information and a convenient listing type label.
         const enrichedAnimals = animals.map(animal => ({
             ...animal,
-            ownerInfo: animal.creatorId_public ? ownerMap[animal.creatorId_public] : null,
-            listingType: animal.isForSale && animal.availableForBreeding ? 'both' 
-                        : animal.isForSale ? 'sale' 
-                        : 'stud'
+            ownerInfo: animal.creatorId_public
+                ? ownerMap[animal.creatorId_public] || null
+                : null,
+            listingType: animal.isForSale && animal.availableForBreeding
+                ? 'both'
+                : animal.isForSale
+                    ? 'sale'
+                    : 'stud'
         }));
 
-        res.status(200).json({
+        return res.status(200).json({
             animals: enrichedAnimals,
             pagination: {
                 page,
@@ -896,7 +946,9 @@ router.get('/marketplace', async (req, res) => {
         });
     } catch (error) {
         console.error('Error fetching marketplace animals:', error);
-        res.status(500).json({ message: 'Internal server error while fetching marketplace.' });
+        return res.status(500).json({
+            message: 'Internal server error while fetching marketplace.'
+        });
     }
 });
 
