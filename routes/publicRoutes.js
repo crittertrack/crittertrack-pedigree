@@ -9,6 +9,55 @@ const { formatPublicEnclosure, formatPublicEnclosureSummary } = require('../util
 
 // --- Public Access Route Controllers (NO AUTH REQUIRED) ---
 
+// salePlacementType must always use the exact Animal/PublicAnimal enum values:
+// 'pet', 'breeder', or 'petBreeder'. This also normalises case differences in
+// query parameters and older public mirrors without changing the stored values.
+const normalizeSalePlacementType = (value) => {
+    if (value === null || value === undefined || value === '') return null;
+
+    const normalized = String(value).trim().toLowerCase();
+    const values = {
+        pet: 'pet',
+        breeder: 'breeder',
+        petbreeder: 'petBreeder'
+    };
+
+    return values[normalized] || null;
+};
+
+// Keep sale placement available on every public-animal response. PublicAnimal is
+// a mirrored collection, so older/stale mirrors may not yet contain the field.
+// A non-null value on the source Animal record takes priority; otherwise use
+// the PublicAnimal mirror as a fallback.
+const addSalePlacementType = async (animals) => {
+    if (!Array.isArray(animals) || animals.length === 0) return animals || [];
+
+    const ids = [...new Set(animals.map(animal => animal?.id_public).filter(Boolean))];
+    if (ids.length === 0) {
+        return animals.map(animal => ({
+            ...animal,
+            salePlacementType: normalizeSalePlacementType(animal.salePlacementType)
+        }));
+    }
+
+    const sourceAnimals = await Animal.find({ id_public: { $in: ids } })
+        .select('id_public salePlacementType')
+        .lean();
+    const placementById = new Map(
+        sourceAnimals.map(animal => [String(animal.id_public), normalizeSalePlacementType(animal.salePlacementType)])
+    );
+
+    return animals.map(animal => {
+        const sourcePlacement = placementById.get(String(animal.id_public));
+        const mirrorPlacement = normalizeSalePlacementType(animal.salePlacementType);
+
+        return {
+            ...animal,
+            salePlacementType: sourcePlacement || mirrorPlacement || null
+        };
+    });
+};
+
 // GET /api/public/profile/:id_public
 // 1. Gets a public profile for display.
 router.get('/profile/:id_public', async (req, res) => {
@@ -92,7 +141,7 @@ router.get('/animals/newest', async (req, res) => {
             .collation({ locale: 'en', numericOrdering: true })
             .sort({ id_public: -1 })
             .limit(limit)
-            .select('id_public prefix name suffix species gender imageUrl photoUrl breederId_public manualBreederName creatorId_public createdAt')
+            .select('id_public prefix name suffix species gender imageUrl photoUrl breederId_public manualBreederName creatorId_public createdAt salePlacementType')
             .lean();
 
         // Resolve breeder display names (only when the breeder opted to show them)
@@ -115,7 +164,7 @@ router.get('/animals/newest', async (req, res) => {
             return { ...a, breederName };
         });
 
-        res.status(200).json(result);
+        res.status(200).json(await addSalePlacementType(result));
     } catch (error) {
         console.error('Error fetching newest public animals:', error);
         res.status(500).json({ message: 'Failed to fetch newest animals.' });
@@ -138,7 +187,7 @@ router.get('/animals', async (req, res) => {
         if (ids.length === 0) return res.status(200).json([]);
 
         const animals = await PublicAnimal.find({ id_public: { $in: ids }, isDisplay: true }).lean();
-        res.status(200).json(animals);
+        res.status(200).json(await addSalePlacementType(animals));
     } catch (error) {
         console.error('Error fetching public animals by ids:', error);
         res.status(500).json({ message: 'Failed to fetch public animals.' });
@@ -188,8 +237,8 @@ router.get('/animals/:creatorId_public', async (req, res) => {
 
         const animals = await getPublicAnimalsByOwner(creatorId_public);
 
-        // Success: Returns 200 with an array of public animals (can be empty if none are shared).
-        res.status(200).json(animals);
+        // Ensure sale placement is present even if the owner helper uses a limited projection.
+        res.status(200).json(await addSalePlacementType(animals));
     } catch (error) {
         console.error('Error fetching public animals:', error);
         res.status(500).json({ message: 'Internal server error while fetching public animals.' });
@@ -395,7 +444,7 @@ router.get('/public-animals-count', async (req, res) => {
     try {
         const count = await PublicAnimal.countDocuments();
         const sample = await PublicAnimal.find().limit(3).lean();
-        return res.status(200).json({ count, sample });
+        return res.status(200).json({ count, sample: await addSalePlacementType(sample) });
     } catch (error) {
         console.error('Error counting public animals:', error);
         return res.status(500).json({ message: 'Error counting public animals' });
@@ -429,13 +478,13 @@ router.get('/animal/:id_public', async (req, res) => {
         }
 
         // Older mirrors predate syncing of identification numbers - backfill from the source record.
-        const idKeys = ['breederAssignedId', 'microchipNumber', 'pedigreeRegistrationId', 'tattooId', 'ringId', 'eartagNumber', 'colonyId', 'identifiers'];
+        const idKeys = ['breederAssignedId', 'microchipNumber', 'pedigreeRegistrationId', 'tattooId', 'ringId', 'eartagNumber', 'colonyId', 'identifiers', 'salePlacementType'];
         const source = await Animal.findOne({ id_public }).select(idKeys.join(' ')).lean();
         if (source) {
             idKeys.forEach((key) => { if (!animal[key] && source[key]) animal[key] = source[key]; });
         }
 
-        return res.status(200).json(animal);
+        return res.status(200).json((await addSalePlacementType([animal]))[0]);
     } catch (error) {
         console.error('Error fetching public animal:', error);
         return res.status(500).json({ message: 'Internal server error while fetching public animal.' });
@@ -530,7 +579,7 @@ router.get('/global/animals', async (req, res) => {
         // in case the PublicAnimal record is stale (parents linked after the last sync).
         const ids = docs.map(d => d.id_public).filter(Boolean);
         const privateParents = ids.length
-            ? await Animal.find({ id_public: { $in: ids } }).select('id_public sireId_public damId_public breederAssignedId microchipNumber pedigreeRegistrationId tattooId ringId eartagNumber colonyId identifiers').lean()
+            ? await Animal.find({ id_public: { $in: ids } }).select('id_public sireId_public damId_public breederAssignedId microchipNumber pedigreeRegistrationId tattooId ringId eartagNumber colonyId identifiers salePlacementType').lean()
             : [];
         // Identification numbers missing on older PublicAnimal mirrors are backfilled from the source record.
         const ID_KEYS = ['breederAssignedId', 'microchipNumber', 'pedigreeRegistrationId', 'tattooId', 'ringId', 'eartagNumber', 'colonyId', 'identifiers'];
@@ -548,6 +597,7 @@ router.get('/global/animals', async (req, res) => {
                 ...idBackfill,
                 sireId_public: doc.sireId_public || priv?.sireId_public || null,
                 damId_public: doc.damId_public || priv?.damId_public || null,
+                salePlacementType: normalizeSalePlacementType(priv?.salePlacementType) || normalizeSalePlacementType(doc.salePlacementType),
                 isDisplay: true,
             };
         });
@@ -588,7 +638,7 @@ router.get('/animal/:id_public/offspring', async (req, res) => {
                 { damId_public: animalIdPublic }
             ]
         })
-        .select('id_public sireId_public damId_public')
+        .select('id_public sireId_public damId_public salePlacementType')
         .lean();
 
         // Build a map of source parent IDs.
@@ -611,7 +661,8 @@ router.get('/animal/:id_public/offspring', async (req, res) => {
             const offspring = {
                 ...animal,
                 sireId_public: animal.sireId_public || source?.sireId_public || null,
-                damId_public: animal.damId_public || source?.damId_public || null
+                damId_public: animal.damId_public || source?.damId_public || null,
+                salePlacementType: source?.salePlacementType ?? animal.salePlacementType ?? null
             };
 
             offspringMap.set(offspring.id_public, offspring);
@@ -629,12 +680,13 @@ router.get('/animal/:id_public/offspring', async (req, res) => {
                 offspringMap.set(animal.id_public, {
                     ...publicAnimal,
                     sireId_public: publicAnimal.sireId_public || animal.sireId_public || null,
-                    damId_public: publicAnimal.damId_public || animal.damId_public || null
+                    damId_public: publicAnimal.damId_public || animal.damId_public || null,
+                    salePlacementType: animal.salePlacementType ?? publicAnimal.salePlacementType ?? null
                 });
             }
         }
 
-        const allOffspring = Array.from(offspringMap.values());
+        const allOffspring = await addSalePlacementType(Array.from(offspringMap.values()));
 
         // Group offspring by birth date and other parent.
         const litterGroups = new Map();
@@ -694,6 +746,9 @@ router.get('/animal/:id_public/offspring', async (req, res) => {
                         id_public: group.otherParentId,
                         isDisplay: true
                     }).lean();
+                    if (otherParent) {
+                        otherParent = (await addSalePlacementType([otherParent]))[0];
+                    }
                 }
 
                 return {
@@ -770,12 +825,12 @@ router.get('/marketplace', async (req, res) => {
             });
         }
 
-        // Sale placement filter.
-        // "pet" and "breeder" are the values sent by the Marketplace UI.
-        // For "all", retain stud-only listings while filtering sale listings
-        // to the selected placement.
-        const placement = String(query.salePlacementType || '').trim().toLowerCase();
-        if (placement === 'pet' || placement === 'breeder') {
+        // Sale placement filter. Query values map to the exact schema enum:
+        // 'pet', 'breeder', and 'petBreeder'. For type='all', retain stud
+        // listings while restricting the sale listings to the chosen placement.
+        const placement = normalizeSalePlacementType(query.salePlacementType);
+
+        if (placement) {
             if (type === 'sale') {
                 filter.salePlacementType = placement;
             } else if (type === 'all') {
@@ -925,6 +980,7 @@ router.get('/marketplace', async (req, res) => {
         // Add owner display information and a convenient listing type label.
         const enrichedAnimals = animals.map(animal => ({
             ...animal,
+            salePlacementType: normalizeSalePlacementType(animal.salePlacementType),
             ownerInfo: animal.creatorId_public
                 ? ownerMap[animal.creatorId_public] || null
                 : null,
@@ -1218,14 +1274,16 @@ router.get('/litters/user/:id_public', async (req, res) => {
                 color: 1,
                 species: 1,
                 projects: 1,
-                geneticCode: 1
+                geneticCode: 1,
+                salePlacementType: 1
             };
 
             const publicAnimals = await PublicAnimal.find({
                 id_public: { $in: parentIds }
             }, parentFields).lean();
+            const enrichedPublicAnimals = await addSalePlacementType(publicAnimals);
 
-            for (const animal of publicAnimals) {
+            for (const animal of enrichedPublicAnimals) {
                 parentMap[animal.id_public] = animal;
             }
         }
@@ -1314,7 +1372,7 @@ router.get('/animals/recent-available', async (req, res) => {
         .limit(limit)
         .lean();
 
-        res.status(200).json(animals);
+        res.status(200).json(await addSalePlacementType(animals));
     } catch (error) {
         console.error('Error fetching recent available animals:', error);
         res.status(500).json({ message: 'Failed to fetch recent available animals' });
@@ -1344,7 +1402,7 @@ router.get('/animals/recent-edits', async (req, res) => {
         .limit(20)
         .lean();
 
-        res.status(200).json(animals);
+        res.status(200).json(await addSalePlacementType(animals));
     } catch (error) {
         console.error('Error fetching recently edited animals:', error);
         res.status(500).json({ message: 'Failed to fetch recently edited animals' });
