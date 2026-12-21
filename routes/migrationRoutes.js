@@ -569,12 +569,14 @@ router.post('/clear-sale-state-for-deceased', async (req, res) => {
 
         const saleStateDefaults = {
             isForSale: false,
+            salePlacementType: null,
             salePriceAmount: null,
             studFeeAmount: null,
         };
 
         const publicSaleStateDefaults = {
             isForSale: false,
+            salePlacementType: null,
             salePriceAmount: null,
             studFeeAmount: null,
         };

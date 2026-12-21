@@ -163,7 +163,7 @@ const ANIMAL_SAFE = new Set([
     'isDamAnimal','estrusCycleLength',
     'gestationLength','artificialInseminationUsed',
     'deliveryMethod','reproductiveComplications','reproductiveClearances','breedingRecords',
-    'isForSale','salePriceCurrency','salePriceAmount','isInfertile',
+    'isForSale','salePlacementType','salePriceCurrency','salePriceAmount','isInfertile',
     'vaccinations','dewormingRecords','parasiteControl','medicalConditions','allergies',
     'medications','medicalProcedures','labResults','vetVisits','primaryVet',
     'spayNeuterDate','parasitePreventionSchedule','heartwormStatus','hipElbowScores',

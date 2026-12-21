@@ -563,6 +563,7 @@ const AnimalSchema = new mongoose.Schema({
     
     // Sale fields
     isForSale: { type: Boolean, default: false },
+    salePlacementType: { type: String, enum: ['pet', 'breeder'], default: null },
     salePriceCurrency: { type: String, default: 'USD' },
     salePriceAmount: { type: Number, default: null },
     isInfertile: { type: Boolean, default: false },
@@ -1028,6 +1029,7 @@ activityCycle: { type: String, default: null },
     // --- MARKETPLACE LISTING (PUBLIC) ---
     // Availability & Pricing (part of public listing when animal is for sale/breeding)
     isForSale: { type: Boolean, default: false },
+    salePlacementType: { type: String, enum: ['pet', 'breeder'], default: null },
     availableForBreeding: { type: Boolean, default: false },
     salePriceAmount: { type: Number, default: null },
     salePriceCurrency: { type: String, default: 'USD' },
@@ -1623,6 +1625,7 @@ const TransactionSchema = new mongoose.Schema({
     date: { type: Date, required: true, index: true },
     buyer: { type: String, default: null },
     seller: { type: String, default: null },
+    salePlacementType: { type: String, enum: ['pet', 'breeder'], default: null },
     buyerUserId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     sellerUserId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     category: { type: String, default: null }, // For expenses/income: food, equipment, other, etc.

@@ -1392,6 +1392,7 @@ router.patch('/content/:contentType/:contentId/edit', requireModerator, validate
             if (ownerChanged && treatAsTransfer) {
                 processedEdits.soldStatus = 'sold';
                 processedEdits.isForSale = false;
+                processedEdits.salePlacementType = null;
                 processedEdits.availableForBreeding = false;
                 if (!previousOriginalCreatorId) {
                     processedEdits.originalCreatorId = previousOwnerId;

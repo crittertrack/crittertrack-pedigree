@@ -1839,6 +1839,7 @@ const toggleAnimalPublic = async (appUserId_backend, animalId_backend, toggleDat
             
             // Marketplace Listing (PUBLIC when animal is displayed)
             isForSale: animal.isForSale || false,
+            salePlacementType: animal.salePlacementType || null,
             availableForBreeding: animal.availableForBreeding || false,
             salePriceAmount: animal.salePriceAmount || null,
             salePriceCurrency: animal.salePriceCurrency || 'USD',
@@ -2854,6 +2855,7 @@ const SALE_STATE_DEFAULTS = {
     buyerContact: null,
     saleTransactionId: null,
     isForSale: false,
+    salePlacementType: null,
     salePriceAmount: null,
     salePriceCurrency: 'USD',
     studFeeAmount: null,
@@ -2862,6 +2864,7 @@ const SALE_STATE_DEFAULTS = {
 
 const PUBLIC_SALE_STATE_DEFAULTS = {
     isForSale: false,
+    salePlacementType: null,
     salePriceAmount: null,
     salePriceCurrency: 'USD',
     studFeeAmount: null,

@@ -38,7 +38,7 @@ router.get('/transactions', async (req, res) => {
 router.post('/transactions', async (req, res) => {
     try {
         const userId = req.user.id;
-        const { type, animalId, animalName, litterId, price, date, buyer, seller, notes, category, description } = req.body;
+        const { type, animalId, animalName, litterId, price, date, buyer, seller, salePlacementType, notes, category, description } = req.body;
 
         // Validation
         if (!type || !['sale', 'purchase', 'expense', 'income'].includes(type)) {
@@ -71,6 +71,7 @@ router.post('/transactions', async (req, res) => {
             date: new Date(date),
             buyer: type === 'sale' ? (buyer || null) : null,
             seller: type === 'purchase' ? (seller || null) : null,
+            salePlacementType: type === 'sale' ? (salePlacementType || null) : null,
             category: (type === 'expense' || type === 'income') ? (category || null) : null,
             description: (type === 'expense' || type === 'income') ? (description || null) : null,
             notes: notes || null
@@ -104,7 +105,7 @@ router.put('/transactions/:id', async (req, res) => {
     try {
         const userId = req.user.id;
         const transactionId = req.params.id;
-        const { type, animalId, animalName, litterId, price, date, buyer, seller, notes, category, description } = req.body;
+        const { type, animalId, animalName, litterId, price, date, buyer, seller, salePlacementType, notes, category, description } = req.body;
         
         // Find the transaction and verify ownership
         const transaction = await Transaction.findOne({ _id: transactionId, userId });
