@@ -3,6 +3,7 @@ const { Resend } = require('resend');
 // Initialize Resend with API key
 const resend = new Resend(process.env.RESEND_API_KEY);
 const fromEmail = 'CritterTrack <noreply@crittertrack.net>';
+const enquiryReceiver = process.env.ENQUIRY_EMAIL_RECEIVER || 'crittertrackowner@gmail.com';
 
 /**
  * Generic send email function
@@ -140,6 +141,51 @@ const sendLoginEmailRecovery = async (email, loginEmails) => {
             </div>
         `
     );
+};
+
+/**
+ * Send animal enquiry notification to owner
+ */
+const sendEnquiryNotification = async (enquiryData) => {
+  const {
+    name, email, phone, message, contactPreference, enquiryPurpose,
+    enclosureType, existingMiceCount, animalId, policyAgreements,
+  } = enquiryData;
+
+  try {
+    console.log('[ENQUIRY EMAIL] Sending enquiry notification for:', name, email);
+
+    const result = await resend.emails.send({
+      from: fromEmail,
+      to: enquiryReceiver,
+      subject: `[CritterTrack] New Enquiry — ${enquiryPurpose === 'pets' ? 'Pets' : 'Breeding'} — ${name}`,
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+          <h2 style="color: #ec4899;">New Animal Enquiry</h2>
+          <div style="background-color: #f3f4f6; padding: 15px; border-radius: 5px; margin: 20px 0;">
+            <p><strong>Name:</strong> ${name}</p>
+            <p><strong>Email:</strong> ${email}</p>
+            <p><strong>Phone:</strong> ${phone || '—'}</p>
+            <p><strong>Contact preference:</strong> ${contactPreference}</p>
+            <p><strong>Enquiring for:</strong> ${enquiryPurpose === 'pets' ? 'Pets' : 'Breeding'}</p>
+            ${animalId ? `<p><strong>Animal ID:</strong> ${animalId}</p>` : ''}
+            <p><strong>Enclosure:</strong> ${enclosureType || '—'}</p>
+            <p><strong>Existing mice count:</strong> ${existingMiceCount || '—'}</p>
+            <p><strong>Message:</strong><br>${message || '(none provided)'}</p>
+            <p><strong>Submitted:</strong> ${new Date().toLocaleString()}</p>
+          </div>
+          <hr style="margin-top: 30px; border: none; border-top: 1px solid #e5e7eb;">
+          <p style="color: #6b7280; font-size: 12px;">CritterTrack — New Enquiry Notification</p>
+        </div>
+      `,
+    });
+
+    console.log('[ENQUIRY EMAIL] Email sent successfully:', result);
+    return result;
+  } catch (error) {
+    console.error('[ENQUIRY EMAIL] Error sending enquiry notification:', error);
+    throw error;
+  }
 };
 
 /**
@@ -302,6 +348,7 @@ module.exports = {
     sendPasswordResetEmail,
     sendRecoveryEmailVerificationCode,
     sendLoginEmailRecovery,
+    sendEnquiryNotification,
     sendBugReportNotification,
     sendGeneticsFeedbackNotification,
     sendFeedbackNotification,

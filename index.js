@@ -31,6 +31,7 @@ const pedigreeRoutes = require('./routes/pedigreeRoutes');
 const publicRoutes = require('./routes/publicRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
 const reportRoutes = require('./routes/reportRoutes');
+const enquiriesRoutes = require('./routes/enquiriesRoutes');
 const moderationRoutes = require('./routes/moderationRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 const locationsRoutes = require('./routes/locations');
@@ -358,6 +359,9 @@ app.use('/api/auth', authRoutes);
 
 // Public Data Routes
 app.use('/api/public', publicRoutes);
+
+// Public enquiry form (no auth required — sends email to owner)
+app.use('/api/enquiries', enquiriesRoutes);
 
 // Virtual Mousery Routes (protected internally)
 
