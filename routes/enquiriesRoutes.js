@@ -41,10 +41,10 @@ router.post('/', async (req, res) => {
       },
     });
 
-    res.status(200).json({ message: 'Enquiry sent successfully.' });
+    res.status(200).json({ message: 'Form sent successfully.' });
   } catch (err) {
     console.error('[ENQUIRIES] Error processing enquiry:', err);
-    res.status(500).json({ message: 'Failed to send enquiry. Please try again later.' });
+    res.status(500).json({ message: 'Failed to send form. Please try again later.' });
   }
 });
 
