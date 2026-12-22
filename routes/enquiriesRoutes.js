@@ -7,7 +7,8 @@ router.post('/', async (req, res) => {
   try {
     const {
       name, email, phone, message, contactPreference, enquiryPurpose,
-      enclosureType, existingMiceCount, animalId, policyAgreements,
+      enclosureType, existingMiceCount, animalId,
+      adoptionProcess, introducingMice, keepingCare, adoptionPolicies, notConfirmedReservation,
     } = req.body;
 
     // Validate required fields
@@ -15,8 +16,8 @@ router.post('/', async (req, res) => {
       return res.status(400).json({ message: 'Please fill in all required fields.' });
     }
 
-    // Validate mandatory policy acknowledgements
-    if (!policyAgreements || !policyAgreements.keepingCare || !policyAgreements.adoptionPolicies || !policyAgreements.notConfirmedReservation) {
+    // Validate mandatory policy acknowledgements (sent at top level by frontend)
+    if (!keepingCare || !adoptionPolicies || !notConfirmedReservation) {
       return res.status(400).json({ message: 'Please agree to all policy acknowledgements.' });
     }
 
@@ -31,7 +32,13 @@ router.post('/', async (req, res) => {
       enclosureType: enclosureType ? enclosureType.trim() : '',
       existingMiceCount: existingMiceCount ? existingMiceCount.toString() : '',
       animalId: animalId ? animalId.trim() : null,
-      policyAgreements,
+      policyAgreements: {
+        adoptionProcess: !!adoptionProcess,
+        introducingMice: !!introducingMice,
+        keepingCare: !!keepingCare,
+        adoptionPolicies: !!adoptionPolicies,
+        notConfirmedReservation: !!notConfirmedReservation,
+      },
     });
 
     res.status(200).json({ message: 'Enquiry sent successfully.' });
