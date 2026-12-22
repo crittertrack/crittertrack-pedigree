@@ -50,7 +50,7 @@ const WEANING_AGE_RULES = [
     { days: 28, match: (n) => n.includes('syrian') && n.includes('hamster') }, // Syrian Hamster
     { days: 24, match: (n) => n.includes('dwarf') && n.includes('hamster') },  // * Dwarf Hamster
     { days: 40, match: (n) => n === 'rat' || n.includes('fancyrat') },         // Fancy Rat / Rat
-    { days: 31, match: (n) => n === 'mouse' || n.includes('fancymouse') },     // Fancy Mouse / Mouse
+    { days: 32, match: (n) => n === 'mouse' || n.includes('fancymouse') },     // Fancy Mouse / Mouse
     { days: 21, match: (n) => n.includes('guineapig') },                       // Guinea Pig (low end of 3-4 wks)
     { days: 28, match: (n) => n.includes('rabbit') },                          // Rabbit / Rabbit (Domesticated)
     { days: 21, match: (n) => n.includes('fattailedgerbil') },                 // Fat-tailed Gerbil
